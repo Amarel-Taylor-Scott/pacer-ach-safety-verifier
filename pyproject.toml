@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pacer-ach-safety-verifier"
+version = "0.1.0"
+description = "Pure-stdlib synthetic ACH adversarial + benign-twin evaluation generator, 4-stage pre-split collision certifier, zero-PII guard, and deterministic PACER-in-Harness causal gate."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [{ name = "Taylor Amarel" }]
+keywords = [
+    "ai-safety",
+    "red-teaming",
+    "ach",
+    "pacer",
+    "collision-certification",
+    "deterministic-verifier",
+    "evaluation",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+pacer-ach-verifier = "pacer_ach_verifier.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pacer_ach_verifier = ["data/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
