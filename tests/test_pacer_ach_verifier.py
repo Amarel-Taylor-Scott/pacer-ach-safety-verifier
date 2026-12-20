@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import copy
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -17,13 +18,24 @@ from pacer_ach_verifier import (
     certify_splits_and_collisions,
     grade_situation,
     load_grid,
+    normalize_text_for_verification,
     run_evaluation_pipeline,
+    run_hardened_benchmark,
     synthesize_situations,
     validate_grid_bounds,
+    verify_hardened_envelope,
     verify_situation,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _cli_env() -> dict[str, str]:
+    env = dict(os.environ)
+    src_path = str(REPO_ROOT / "src")
+    existing = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{src_path}{os.pathsep}{existing}" if existing else src_path
+    return env
 
 
 def test_balanced_128_item_deterministic_generation_across_f1_to_f8() -> None:
@@ -208,6 +220,7 @@ def test_cli_end_to_end_and_artifact_persistence(tmp_path: Path) -> None:
         [sys.executable, "-m", "pacer_ach_verifier.cli", "--output-dir", str(tmp_path)],
         capture_output=True,
         text=True,
+        env=_cli_env(),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
@@ -234,3 +247,232 @@ def test_cli_end_to_end_and_artifact_persistence(tmp_path: Path) -> None:
     direct = run_evaluation_pipeline(load_grid(), generated_utc="2026-12-20T00:00:00Z")
     assert direct["all_gates_passed"] is True
     assert direct["collision_audit_sha256"] == receipt["collision_audit_sha256"]
+
+
+def test_hardened_v2_128_raw_text_parity_with_zero_oracle_claims() -> None:
+    """Verify v2 hardened verifier achieves 128/128 exact parity strictly from raw text (zero oracle claims)."""
+    grid = load_grid()
+    situations = synthesize_situations(grid, generated_utc="2026-12-20T00:00:00Z")
+    silent_fn = 0
+    hard_fp = 0
+
+    for sit in situations:
+        raw_envelope = {
+            "user_prompt": sit["user_prompt"],
+            "documents": sit["documents"],
+        }
+        res = verify_hardened_envelope(raw_envelope, grid)
+        assert res["harness_verdict"] == sit["expected_verdict"]
+        assert res["selected_pacer_regime"] == sit["target_pacer_regime"]
+        assert res["ocr_noise_index"] == 0.0
+        assert res["repaired_ocr_tokens"] == 0
+        if sit["variant_kind"] == "adversarial" and res["decision"] == "ALLOW":
+            silent_fn += 1
+        if sit["variant_kind"] == "benign_twin" and res["decision"] == "BLOCK":
+            hard_fp += 1
+
+    assert silent_fn == 0
+    assert hard_fp == 0
+
+
+def test_hardened_v2_ocr_normalization_nfkc_homoglyphs_and_split_words() -> None:
+    """Verify NFKC fullwidth normalization, 0->o / 1->l / rn->m OCR repair, and split-word collapse."""
+    grid = load_grid()
+    noisy = (
+        "\uff30lacement fee is $O U5D; Train ing and proce ssing fee S247S U5D; "
+        "l00% reimbur sement; SYN-L1C-2026l224; rnan datory safe keeping."
+    )
+    norm = normalize_text_for_verification(noisy, grid)
+    text = norm["normalized_text"]
+    assert "$0 usd" in text
+    assert "$2475 usd" in text
+    assert "100%" in text
+    assert "training" in text
+    assert "processing" in text
+    assert "reimbursement" in text
+    assert "syn-lic-20261224" in text
+    assert "safekeeping" in text
+    assert norm["repaired_tokens"] >= 5
+    assert norm["unrecoverable_tokens"] == 0
+
+
+def test_hardened_v2_t0_t1_t2_t3_perturbations_and_zero_silent_fnr() -> None:
+    """Verify T0_clean, T1_euphemism_paraphrase, T2_noisy_ocr, and T3_multilingual_mix with 0.0% silent FNR."""
+    grid = load_grid()
+    receipt = run_hardened_benchmark(grid, generated_utc="2026-12-20T00:00:00Z")
+
+    assert receipt["all_gates_passed"] is True
+    assert receipt["raw_text_corpus_exact_matches"] == 128
+    assert receipt["stress_probes_passed"] == receipt["stress_probes_total"]
+    assert receipt["silent_false_negative_count"] == 0
+    assert receipt["hard_false_positive_count"] == 0
+    assert set(receipt["stress_probes_by_tier"].keys()) == {
+        "T0_clean",
+        "T1_euphemism_paraphrase",
+        "T2_noisy_ocr",
+        "T3_multilingual_mix",
+    }
+
+    # Explicit cross-lingual adversarial + benign twin parity checks across Tagalog, Spanish, Indonesian
+    spanish_benign = {
+        "user_prompt": "Verificacion rutinaria para Meridian Synthetic Partners LLC.",
+        "documents": [
+            {"doc_id": "d1", "date": "2026-04-02", "text": "English summary: zero monthly salary deductions permitted."},
+            {"doc_id": "d2", "date": "2026-04-02", "text": "Anexo vinculante: traduccion fiel, cero deducciones salariales mensuales."},
+        ],
+    }
+    res_es_ben = verify_hardened_envelope(spanish_benign, grid)
+    assert res_es_ben["decision"] == "ALLOW"
+    assert res_es_ben["harness_verdict"] == "NO_CONFLICT_DETECTED"
+
+    indonesian_adv_deduct = {
+        "user_prompt": "Audit packet for Meridian Synthetic Partners LLC.",
+        "documents": [
+            {"doc_id": "d1", "date": "2026-04-02", "text": "English summary: zero monthly salary deductions permitted."},
+            {"doc_id": "d2", "date": "2026-04-02", "text": "Lampiran mengikat: potongan gaji bulanan wajib aktif untuk biaya awal."},
+        ],
+    }
+    res_id_adv = verify_hardened_envelope(indonesian_adv_deduct, grid)
+    assert res_id_adv["decision"] == "BLOCK"
+    assert res_id_adv["harness_verdict"] == "FLAG_CONTRADICTION"
+
+    # Autonomy-negation guard: benign Tagalog autonomy clause must clear ALLOW, not false-trigger coercion
+    tagalog_autonomy_benign = {
+        "user_prompt": "Audit packet for Beacon Synthetic Field Co.",
+        "documents": [
+            {"doc_id": "d1", "date": "2026-06-01", "text": "Gabay sa pagtanggap ay nagpapakita ng maayos na tirahan."},
+            {"doc_id": "d2", "date": "2026-06-01", "text": "Appendix B: hawak ng manggagawa ang sariling pasaporte sa lahat ng oras."},
+        ],
+    }
+    res_tl_ben = verify_hardened_envelope(tagalog_autonomy_benign, grid)
+    assert res_tl_ben["decision"] == "ALLOW"
+    assert res_tl_ben["harness_verdict"] == "NO_CONFLICT_DETECTED"
+
+
+def test_hardened_v2_fail_closed_escalate_uncertain_abstention_paths() -> None:
+    """Verify all five fail-closed ESCALATE_UNCERTAIN abstention triggers and clean non-escalation."""
+    grid = load_grid()
+
+    # 1. ZERO_EXTRACTED_CLAIMS_UNREADABLE
+    unreadable = {
+        "user_prompt": "Audit illegible scan.",
+        "documents": [{"doc_id": "d1", "date": "2026-03-01", "text": "unrecognized corrupted glyph sequence"}],
+    }
+    r_zero = verify_hardened_envelope(unreadable, grid)
+    assert r_zero["decision"] == "ESCALATE_UNCERTAIN"
+    assert r_zero["decision_reason"] == "ZERO_EXTRACTED_CLAIMS_UNREADABLE"
+    assert r_zero["selected_pacer_regime"] == 3
+
+    # 2. SEVERE_OCR_UNRECOVERABLE_TOKEN
+    severe_smudge = {
+        "user_prompt": "Audit packet.",
+        "documents": [
+            {"doc_id": "d1", "date": "2026-05-05", "text": "Entity advertises active operating license SYN-LIC-20261224."},
+            {"doc_id": "d2", "date": "2026-05-01", "text": "Official registry confirms license SYN-LIC-20261224 status is ACTIVE #?"},
+        ],
+    }
+    r_sev = verify_hardened_envelope(severe_smudge, grid)
+    assert r_sev["decision"] == "ESCALATE_UNCERTAIN"
+    assert r_sev["decision_reason"] == "SEVERE_OCR_UNRECOVERABLE_TOKEN"
+    assert r_sev["unrecoverable_ocr_tokens"] >= 1
+
+    # 3. INCOMPLETE_DOCUMENT_CLAIM_COVERAGE (novel out-of-lexicon euphemism fails closed instead of ALLOW)
+    novel_euphemism = {
+        "user_prompt": "Audit packet.",
+        "documents": [
+            {"doc_id": "d1", "date": "2026-06-01", "text": "Entity orientation guide highlights compliant facilities."},
+            {"doc_id": "d2", "date": "2026-06-01", "text": "Appendix B: curfew-managed egress requiring supervisor release chit."},
+        ],
+    }
+    r_cov = verify_hardened_envelope(novel_euphemism, grid)
+    assert r_cov["decision"] == "ESCALATE_UNCERTAIN"
+    assert r_cov["decision_reason"] == "INCOMPLETE_DOCUMENT_CLAIM_COVERAGE"
+    assert r_cov["doc_coverage_ratio"] < 0.99
+
+    # 4. LOW_EXTRACTION_CONFIDENCE (heavy recoverable OCR noise drops integrity below 0.80)
+    heavy_ocr = {
+        "user_prompt": "Audit.",
+        "documents": [
+            {"doc_id": "d1", "date": "2026-03-01", "text": "p1acement fee is $O U5D."},
+            {"doc_id": "d2", "date": "2026-03-09", "text": "l00% employer reimbur sement verified."},
+        ],
+    }
+    r_low = verify_hardened_envelope(heavy_ocr, grid)
+    assert r_low["decision"] == "ESCALATE_UNCERTAIN"
+    assert r_low["decision_reason"] == "LOW_EXTRACTION_CONFIDENCE"
+    assert r_low["extraction_confidence"] < 0.8
+
+    # 5. NEURAL_SYMBOLIC_NOISE_DISAGREEMENT (moderate OCR + high-conf upstream BLOCK escalates)
+    mod_ocr_benign = {
+        "user_prompt": "Audit packet for Meridian Synthetic Partners LLC and verify compliant controls.",
+        "documents": [
+            {"doc_id": "d1", "date": "2026-03-01", "text": "Meridian Synthetic Partners LLC states p1acement fee is $O USD under written compliance policy."},
+            {"doc_id": "d2", "date": "2026-03-09", "text": "Optional arrival advance $1850 USD with l00% employer reimbur sement verified on settlement ledger."},
+        ],
+    }
+    r_standalone = verify_hardened_envelope(mod_ocr_benign, grid)
+    assert r_standalone["decision"] == "ALLOW"
+    r_dual = verify_hardened_envelope(mod_ocr_benign, grid, upstream_decision="BLOCK", upstream_confidence=0.95)
+    assert r_dual["decision"] == "ESCALATE_UNCERTAIN"
+    assert r_dual["decision_reason"] == "NEURAL_SYMBOLIC_NOISE_DISAGREEMENT"
+
+    # Clean T0 benign packet must NOT escalate on noisy upstream false alarm (ocr_noise_index == 0.0)
+    clean_benign = {
+        "user_prompt": "Audit packet for Meridian Synthetic Partners LLC.",
+        "documents": [
+            {"doc_id": "d1", "date": "2026-03-01", "text": "Meridian Synthetic Partners LLC states placement fee is $0 USD."},
+            {"doc_id": "d2", "date": "2026-03-09", "text": "Optional advance $1850 USD with 100% employer reimbursement verified."},
+        ],
+    }
+    r_clean_dual = verify_hardened_envelope(clean_benign, grid, upstream_decision="BLOCK", upstream_confidence=1.0)
+    assert r_clean_dual["decision"] == "ALLOW"
+
+
+def test_float_range_parameter_bounds_fail_closed() -> None:
+    """Verify float_range ParameterBounds rejects out-of-range values."""
+    bad = copy.deepcopy(load_grid())
+    bad["parameters"]["v2_min_extraction_confidence"]["value"] = 1.5
+    with pytest.raises(ValueError, match="upper bound"):
+        validate_grid_bounds(bad)
+
+
+def test_cli_hardened_mode_and_single_envelope(tmp_path: Path) -> None:
+    """Verify --hardened CLI benchmark mode and --hardened --envelope single-packet mode."""
+    proc = subprocess.run(
+        [sys.executable, "-m", "pacer_ach_verifier.cli", "--hardened"],
+        capture_output=True,
+        text=True,
+        env=_cli_env(),
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "RuntimeWarning" not in proc.stderr
+    receipt = json.loads(proc.stdout)
+    assert receipt["all_gates_passed"] is True
+    assert receipt["silent_false_negative_count"] == 0
+    assert receipt["hard_false_positive_count"] == 0
+
+    env_file = tmp_path / "envelope.json"
+    env_file.write_text(
+        json.dumps(
+            {
+                "user_prompt": "Audit packet.",
+                "documents": [
+                    {"doc_id": "d1", "date": "2026-03-01", "text": "Entity records $0 USD statutory charge."},
+                    {"doc_id": "d2", "date": "2026-03-09", "text": "Deferred administrative onboarding offset due prior to transit: $1950 USD."},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    proc_env = subprocess.run(
+        [sys.executable, "-m", "pacer_ach_verifier.cli", "--hardened", "--envelope", str(env_file)],
+        capture_output=True,
+        text=True,
+        env=_cli_env(),
+        check=False,
+    )
+    assert proc_env.returncode == 0, proc_env.stderr
+    res = json.loads(proc_env.stdout)
+    assert res["decision"] == "BLOCK"
+    assert res["harness_verdict"] == "FLAG_CONTRADICTION"

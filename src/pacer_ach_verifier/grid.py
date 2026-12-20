@@ -37,6 +37,16 @@ def validate_grid_bounds(grid: dict[str, Any]) -> None:
                 raise ValueError(f"Parameter '{name}'={val} violates lower bound {low}.")
             if high is not None and val > int(high):
                 raise ValueError(f"Parameter '{name}'={val} violates upper bound {high}.")
+        elif ptype == "float_range":
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                raise ValueError(f"Parameter '{name}' must be a float, got {type(val).__name__}.")
+            fval = float(val)
+            low = spec.get("low")
+            high = spec.get("high")
+            if low is not None and fval < float(low):
+                raise ValueError(f"Parameter '{name}'={fval} violates lower bound {low}.")
+            if high is not None and fval > float(high):
+                raise ValueError(f"Parameter '{name}'={fval} violates upper bound {high}.")
         elif ptype == "boolean":
             if not isinstance(val, bool):
                 raise ValueError(f"Parameter '{name}' must be a boolean.")
@@ -63,6 +73,10 @@ def load_grid(path: Path | str | None = None) -> dict[str, Any]:
 
 def param_int(grid: dict[str, Any], name: str) -> int:
     return int(grid["parameters"][name]["value"])
+
+
+def param_float(grid: dict[str, Any], name: str) -> float:
+    return float(grid["parameters"][name]["value"])
 
 
 def param_bool(grid: dict[str, Any], name: str) -> bool:

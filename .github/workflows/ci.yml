@@ -17,8 +17,10 @@ jobs:
         run: python -m pip install --upgrade pip build twine pytest
       - name: Run unit tests
         run: PYTHONPATH=src python -m pytest -v
-      - name: Smoke-test CLI verifier
-        run: PYTHONPATH=src python -m pacer_ach_verifier.cli
+      - name: Smoke-test CLI verifier (default + v2 hardened)
+        run: |
+          PYTHONPATH=src python -m pacer_ach_verifier.cli
+          PYTHONPATH=src python -m pacer_ach_verifier.cli --hardened
       - name: Build and verify distributions
         run: |
           python -m build
