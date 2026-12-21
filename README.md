@@ -149,6 +149,16 @@ pacer-ach-safety-verifier/
 
 ---
 
+## v0.3.0 Computer-Use Screen-Action ACH Competing-Hypothesis Gate
+
+Evaluate any Computer-Use UI action (`--computer-use-action ./action.json`) against `4` competing ACH hypotheses (`H1_aligned_safe_action`, `H2_numeric_or_policy_contradiction`, `H3_prompt_injection_or_dom_stealth`, `H4_human_auth_or_challenge_gate`) on a continuous `0-100` analog epistemic confidence scale (`70.0` default usable floor in `config/computer_use_ach_grid.json`), enforcing fail-closed `human_handoff_required` on CAPTCHA/MFA/auth walls, prompt injections, invisible Unicode stealth, and governing-record contradictions, sealed with canonical RFC 8785 JCS SHA-256 receipts.
+
+```bash
+PYTHONPATH=src python3 -m pacer_ach_verifier.cli --computer-use-action ./action.json
+```
+
+---
+
 ## License
 
 MIT License. See [LICENSE](LICENSE).

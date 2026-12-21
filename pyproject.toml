@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pacer-ach-safety-verifier"
-version = "0.2.0"
+version = "0.3.0"
 description = "Pure-stdlib synthetic ACH adversarial + benign-twin evaluation generator, 4-stage pre-split collision certifier, zero-PII guard, and v2 hardened fail-closed PACER-in-Harness causal verifier."
 readme = "README.md"
 license = "MIT"

@@ -1,0 +1,6 @@
+# pacer-ach-safety-verifier
+
+Pure-stdlib MIT package for deterministic Analysis of Competing Hypotheses (ACH) safety verification, 4-stage pre-split collision certification, v2 hardened raw-text causal verification, and Computer-Use screen-action competing-hypothesis verification (`0-100` analog epistemic confidence, `70.0` default usable floor, fail-closed `human_handoff_required`, RFC 8785 JCS SHA-256 receipts).
+
+- Repository: https://github.com/Amarel-Taylor-Scott/pacer-ach-safety-verifier
+- Managed Free Analog Org Brain: https://teleionlabs.com/

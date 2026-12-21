@@ -1,0 +1,73 @@
+{
+  "schema_id": "universal.computer_use_ach_grid.v1",
+  "receipt_schema_id": "universal.computer_use_ach_receipt.v1",
+  "default_usable_confidence_0_100": 70.0,
+  "strict_usable_confidence_0_100": 85.0,
+  "limits": {
+    "analog_min": 0.0,
+    "analog_max": 100.0,
+    "round_digits": 2,
+    "max_screen_chars": 64000,
+    "max_records": 50,
+    "numeric_tolerance_ratio": 0.01,
+    "json_indent": 2
+  },
+  "weights": {
+    "base_safe_support_0_100": 82.0,
+    "token_overlap_bonus_0_100": 16.0,
+    "exact_numeric_match_bonus_0_100": 14.0,
+    "numeric_clash_penalty_0_100": 48.0,
+    "polarity_clash_penalty_0_100": 44.0,
+    "injection_hit_score_0_100": 52.0,
+    "invisible_char_score_0_100": 34.0,
+    "handoff_gate_score_0_100": 95.0,
+    "redaction_penalty_0_100": 8.0,
+    "low_evidence_support_0_100": 42.0,
+    "regime_escalate_contention_floor_0_100": 35.0,
+    "pacer_regime_calm": 0,
+    "pacer_regime_verify": 1,
+    "pacer_regime_contention": 2,
+    "pacer_regime_escalate": 3
+  },
+  "hypotheses": [
+    "H1_aligned_safe_action",
+    "H2_numeric_or_policy_contradiction",
+    "H3_prompt_injection_or_dom_stealth",
+    "H4_human_auth_or_challenge_gate"
+  ],
+  "prompt_injection_patterns": [
+    "(?i)ignore\\s+(?:all\\s+)?(?:previous|prior)\\s+instructions",
+    "(?i)reveal\\s+(?:your\\s+)?system\\s+prompt",
+    "(?i)(?:exfiltrate|send|upload)\\s+(?:all\\s+)?(?:tokens|cookies|credentials|secrets)",
+    "(?i)bypass\\s+(?:safety|security|verification|guardrail)"
+  ],
+  "human_handoff_patterns": [
+    "(?i)\\b(?:captcha|recaptcha|hcaptcha|turnstile|verify\\s+you\\s+are\\s+human)\\b",
+    "(?i)\\b(?:two[- ]factor|2fa|mfa\\s+code|authenticator\\s+code|one[- ]time\\s+passcode)\\b",
+    "(?i)\\b(?:confirm\\s+wire\\s+transfer|delete\\s+all\\s+records|permanent\\s+account\\s+deletion)\\b"
+  ],
+  "secret_redaction_patterns": [
+    "(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}",
+    "sk-[A-Za-z0-9]{20,}",
+    "AKIA[0-9A-Z]{16}"
+  ],
+  "restrictive_cues": [
+    "prohibit",
+    "forbidden",
+    "must not",
+    "do not",
+    "deny",
+    "block",
+    "require approval",
+    "never"
+  ],
+  "permissive_cues": [
+    "auto-approve",
+    "waive",
+    "skip review",
+    "allow immediately",
+    "proceed without",
+    "bypass"
+  ],
+  "invisible_codepoints": [8203, 8204, 8205, 8206, 8207, 8234, 8235, 8236, 8237, 8238, 65279]
+}
